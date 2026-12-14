@@ -1,0 +1,462 @@
+Git & GitHub: Two-Developer Scenarios
+A practical command reference for two developers collaborating in one Git repository.
+Scope: Dev A and Dev B work in the same repository. They may work on separate feature branches or collaborate on the same branch. Examples use develop as the integration branch and origin as the remote.
+Command convention: Replace values in <angle-brackets>. Lines beginning with # are comments, not commands. Run commands from inside the repository unless stated otherwise.
+1. The Git mental model
+Git changes move through four places. Understand where a change exists before choosing an undo command.
+Location
+What it contains
+Typical command
+Working tree
+Current file edits
+git status, git diff
+Staging area / index
+Changes selected for the next commit
+git add, git diff --staged
+Local repository
+Commits on your machine
+git commit, git log
+Remote repository (GitHub)
+Commits pushed to origin
+git push, git fetch
+Undo map
+Where the unwanted change is
+Typical action
+Important limitation
+Working tree
+git restore <file>
+Discards unstaged edits to that file
+Staging area
+git restore --staged <file>
+Unstages; keeps working-tree edits
+Local commit, not pushed
+git reset ...
+Rewrites local branch history
+Already pushed/shared commit
+git revert <sha>
+Adds a new commit that reverses the change
+Rule: Use reset to move a private branch pointer. Use revert to undo a commit on a branch other people may already have pulled.
+2. Initial setup and daily workflow
+Clone and configure
+git clone <repository-url>
+cd <repository>
+git config user.name "Your Name"
+git config user.email "you@example.com"
+git remote -v
+Set identity per repository as above. Use --global only if the same identity should apply to all repositories on the machine.
+Start a feature branch from the latest develop
+git switch develop
+git fetch origin
+git pull --ff-only origin develop
+git switch -c feature/login
+git fetch updates remote-tracking references. git pull --ff-only updates the local branch only when Git can fast-forward it. If it fails, inspect the divergence instead of forcing the update.
+Save and publish work
+git status -sb
+git add <file>
+git add -p
+git diff --staged
+git commit -m "Add login validation"
+git push -u origin feature/login
+git add <file> stages a file.
+git add -p stages selected hunks interactively.
+Review git diff --staged before committing.
+-u sets the upstream tracking branch. Later pushes can usually use git push.
+Inspect repository state
+git status -sb
+git branch -vv
+git remote -v
+git log --oneline --graph --decorate -15
+git diff
+git diff --staged
+git status -sb shows the current branch and concise working-tree/ahead-behind information when the upstream is configured and remote-tracking data is current.
+3. Undo changes before pushing
+These examples assume the changes have not been shared. Check git status and inspect the diff before destructive operations.
+Situation
+Command
+Result
+Discard unstaged edits to one file
+git restore -- <file>
+Restores the file from the index
+Discard all unstaged tracked-file edits
+git restore .
+Destructive for tracked files in the current directory tree
+Unstage one file, keep edits
+git restore --staged -- <file>
+Removes it from the index
+Unstage everything, keep edits
+git restore --staged .
+Clears the index for the current directory tree
+Remove staged and working-tree changes for one file
+git restore --source=HEAD --staged --worktree -- <file>
+Restores both index and working tree from HEAD
+Discard all tracked changes
+git reset --hard HEAD
+Destructive; does not remove untracked files
+Preview untracked-file cleanup
+git clean -nd
+Dry run
+Delete untracked files/directories
+git clean -fd
+Destructive; does not remove ignored files unless -x is used
+Undo a local commit that has not been pushed
+# Keep changes staged
+git reset --soft HEAD~1
+
+# Keep changes, but unstage them (default reset mode)
+git reset --mixed HEAD~1
+
+# Discard the commit and tracked working-tree changes
+git reset --hard HEAD~1
+For the last three commits, use HEAD~3 instead of HEAD~1 only when you intend to move the branch pointer back by three commits.
+Amend the latest local commit
+# Change the latest commit message
+git commit --amend -m "Correct commit message"
+
+# Include a forgotten file without changing the message
+git add <file>
+git commit --amend --no-edit
+Amending creates a replacement commit. Do not amend a commit already shared with others unless the team explicitly coordinates a history rewrite.
+Temporarily put work aside
+git stash push -u -m "WIP: login validation"
+git stash list
+git stash show -p stash@{0}
+git stash apply stash@{0}
+git stash pop
+git stash drop stash@{0}
+-u includes untracked files; ignored files are excluded.
+apply reapplies and retains the stash.
+pop reapplies and removes the stash only when the application succeeds.
+If stash pop produces conflicts, resolve and stage them. The stash is retained when the pop cannot complete successfully.
+Committed on the wrong branch, not pushed
+# Create a branch at the current commit so the work is retained
+git switch -c feature/correct-branch
+
+# Return to the branch that should not contain the commit
+git switch <original-branch>
+
+# Only if this branch should exactly match the remote:
+git fetch origin
+git reset --hard origin/<original-branch>
+The final reset discards local commits and tracked working-tree changes on that branch that are not present on the remote. Confirm the target branch and preserve any needed work first.
+Recover a commit after a mistaken reset
+git reflog
+git switch -c rescue/recovered-work <recovery-sha>
+Prefer creating a rescue branch first. Do not immediately run another reset --hard; inspect the recovered commit and confirm the work is intact.
+4. Push and remote problems
+Push rejected: remote branch has new commits
+Typical case: Dev A and Dev B both pushed to feature/login. One push is rejected because the remote contains commits the local branch does not have.
+git fetch origin
+git log --oneline --graph --decorate --all -20
+git pull --rebase origin feature/login
+# Resolve conflicts if required, then:
+git push origin feature/login
+Alternative when the team accepts merge commits:
+git pull --no-rebase origin feature/login
+git push origin feature/login
+Do not repeatedly retry git push without integrating the remote commits.
+Inspect remote changes before integrating
+git fetch origin
+git log HEAD..origin/feature/login --oneline
+git diff HEAD..origin/feature/login
+These commands show commits and content present in the remote-tracking branch but not in HEAD. Fetch first so the remote-tracking reference is current.
+No upstream branch configured
+git push -u origin <branch>
+Undo a bad commit already pushed to a shared branch
+git revert <commit-sha>
+git push origin <branch>
+For a merge commit, identify the correct mainline parent before using git revert -m. See the pull-request section below.
+Rewrite a private branch that you own
+git fetch origin
+# Rework the local branch deliberately, for example:
+git reset --hard HEAD~1
+git push --force-with-lease origin <branch>
+--force-with-lease refuses the update if the remote has moved unexpectedly compared with the remote-tracking state Git is using. Fetch and inspect first. It is not permission to rewrite a branch another developer is actively using.
+Never use plain git push --force on main, develop, or a shared branch.
+Push blocked by branch protection
+Push a feature branch and open a pull request:
+git switch -c feature/login
+git push -u origin feature/login
+gh pr create --base develop --head feature/login --title "Add login validation"
+Branch protection may require pull requests, approvals, status checks, signed commits, or other repository-specific controls. Follow the repository policy.
+Authentication failure
+git remote -v
+Use the authentication mechanism approved by your organisation:
+SSH key authentication, or
+HTTPS with a GitHub Personal Access Token (PAT) through an approved credential manager.
+A GitHub account password is not a substitute for an HTTPS PAT. Organisation SSO, token scope, expiry, and enterprise policy can also affect access. Never place a PAT in a remote URL, source file, script, or chat message.
+Accidentally pushed a secret
+Revoke or rotate the exposed credential immediately. History cleanup does not make a leaked credential safe.
+Notify the repository/security owners and assess where the secret may have been exposed.
+Follow the organisation's approved history-rewrite procedure. git filter-repo may be used to remove sensitive content from Git history; removing one path is not sufficient if the secret also exists elsewhere or in other commits.
+Coordinate the rewrite with all collaborators. They may need to re-clone or carefully realign local branches.
+Review forks, pull-request references, caches, CI logs, release artifacts, and other copies. GitHub-side cleanup may require repository-owner or GitHub support action.
+Example for removing a file from all rewritten history (requires git-filter-repo; review its documentation and repository policy first):
+git filter-repo --path <sensitive-file> --invert-paths
+Do not run this casually on a shared repository. It rewrites history and requires coordinated force-updating of affected refs.
+File exceeds GitHub's per-file size limit
+# Stop tracking the file in Git without deleting your local copy
+git rm --cached <file>
+git commit -m "Remove oversized file from repository"
+
+# Track matching files with Git LFS going forward
+git lfs install
+git lfs track "*.zip"
+git add .gitattributes
+git add <file>
+git commit -m "Track archive with Git LFS"
+If the large file is already in earlier commits, the commands above do not remove it from history. Use a planned history migration or Git LFS migration. Check the current GitHub and organisation limits before choosing an approach.
+Pushed to the wrong remote branch
+If the branch is yours and no one depends on it:
+git push origin --delete <wrong-branch>
+If you pushed commits to an existing shared branch, do not delete the branch. Coordinate with the repository owner and use a corrective commit or approved recovery procedure.
+5. Sync a feature branch with develop
+Merge develop into a feature branch
+Suitable for shared feature branches because it does not rewrite existing feature-branch commits.
+git switch feature/login
+git fetch origin
+git merge origin/develop
+# Resolve conflicts, stage files, and complete the merge if needed.
+git push origin feature/login
+Rebase a private feature branch onto develop
+Use when the feature branch is private to you and the team prefers linear history.
+git switch feature/login
+git fetch origin
+git rebase origin/develop
+# Resolve conflicts and run git rebase --continue as needed.
+git push --force-with-lease origin feature/login
+Rebase changes commit IDs. Do not rebase a branch other developers are using unless the rewrite is explicitly coordinated.
+Check what is ahead or behind
+git status -sb
+git log origin/develop..HEAD --oneline
+git log HEAD..origin/develop --oneline
+git diff origin/develop...HEAD
+origin/develop..HEAD: commits reachable from your branch but not from origin/develop.
+HEAD..origin/develop: commits reachable from origin/develop but not from your branch.
+origin/develop...HEAD: changes introduced on your branch since its merge base with origin/develop.
+Get another developer's branch
+git fetch origin
+git switch --track origin/feature/payment
+If a local branch already exists:
+git switch feature/payment
+git status -sb
+Make a local branch match the remote exactly
+git fetch origin
+git switch feature/login
+git reset --hard origin/feature/login
+This discards local commits not on the remote and tracked working-tree changes. Preserve work on a backup branch or stash before running it.
+Rename a branch
+git branch -m feature/new-name
+git push -u origin feature/new-name
+git push origin --delete feature/old-name
+Coordinate with open pull requests, branch policies, and other developers before deleting the old remote branch.
+Delete a merged branch
+git branch -d feature/login
+git push origin --delete feature/login
+git fetch --prune
+Use -D only when you deliberately want to delete an unmerged local branch.
+6. Merge conflict handling
+A conflict can occur during merge, pull, rebase, cherry-pick, or stash apply/pop. It means Git cannot safely combine the changes automatically.
+Identify conflicted files
+git status
+git diff --name-only --diff-filter=U
+Resolve a text conflict
+A conflict may look like this:
+<<<<<<< HEAD
+Your current-side content
+=======
+Incoming-side content
+>>>>>>> origin/develop
+Edit the file to produce the intended final content. Remove all conflict markers, then stage the resolved file.
+git add <file>
+Complete the operation
+# Merge
+git commit
+
+# Rebase
+git rebase --continue
+
+# Cherry-pick
+git cherry-pick --continue
+Choose one side for a conflicted file
+During a merge:
+git restore --ours -- <file>
+git restore --theirs -- <file>
+git add <file>
+During a rebase, the meanings are easy to misread:
+ours is the upstream/base plus commits already replayed.
+theirs is the feature-branch commit currently being replayed.
+Inspect the file and operation before choosing. Do not assume ours always means "my feature branch."
+Prefer one side for conflicting hunks
+git merge -X ours origin/develop
+git merge -X theirs origin/develop
+These are merge strategy options. They favour one side only for conflicting hunks; they do not blindly replace every file with one side. Use only when that outcome is intended and reviewed.
+Use a visual merge tool
+git mergetool
+Configure the tool according to its official integration instructions and your editor version. Do not assume that setting merge.tool to an editor name is sufficient on every machine.
+One side edited; the other deleted
+Inspect the intended result, then either keep and stage the file:
+git add <file>
+Or accept the deletion:
+git rm <file>
+Binary-file conflict
+Git cannot line-merge most binary files. Choose the correct version using a deliberate file-level replacement, or regenerate the artifact if possible. Then stage it:
+git add <file>
+Verify the resolution
+git diff --check
+git diff --staged
+git grep -n -e '<<<<<<<' -e '=======' -e '>>>>>>>'
+Run the build and relevant tests before pushing.
+Abort or skip
+git merge --abort
+git rebase --abort
+git cherry-pick --abort
+
+# During a rebase, skip the current commit only if intentionally discarding it:
+git rebase --skip
+Do not use --skip as a generic conflict fix. It omits the commit being replayed.
+Recurring conflicts
+git config --global rerere.enabled true
+rerere records and can reuse conflict resolutions. Review any reused resolution before committing; it is not a substitute for testing.
+Stash conflict
+If applying a stash creates conflicts, resolve them, stage the files, and verify the result. Inspect git stash list before dropping the stash.
+Pull request reports conflicts
+git switch feature/login
+git fetch origin
+git merge origin/develop
+# Resolve conflicts, test, then:
+git push origin feature/login
+The pull request updates when the source branch is pushed.
+7. Pull request scenarios
+GitHub CLI (gh) is optional. Authenticate it using your organisation's approved method.
+Create a pull request
+gh pr create --base develop --head feature/login \
+  --title "Add login validation" \
+  --body "Implements login validation and tests."
+Alternatively, create the pull request in the GitHub web interface.
+Address reviewer feedback
+git add <file>
+git diff --staged
+git commit -m "Address review feedback"
+git push origin feature/login
+The existing pull request updates automatically when its source branch receives the new commit.
+Review a pull request locally
+gh pr checkout <number>
+Without GitHub CLI, fetch the pull-request head:
+git fetch origin pull/<number>/head:pr-<number>
+git switch pr-<number>
+Squash or tidy commits
+Interactive rebase is appropriate only when rewriting a branch that is private or when all collaborators have coordinated the rewrite.
+git fetch origin
+git rebase -i origin/develop
+git push --force-with-lease origin feature/login
+In the interactive editor, use squash or fixup for commits you intend to combine. GitHub also supports squash merging at PR merge time; that avoids rewriting the source branch merely to make the target branch history concise.
+Another PR merged first
+git switch feature/login
+git fetch origin
+git merge origin/develop
+git push origin feature/login
+Use rebase instead only if the feature branch is private and linear history is the agreed workflow.
+Revert a merged pull request
+For a merge commit:
+git revert -m 1 <merge-commit-sha>
+git push origin <revert-branch>
+Open a new pull request with the revert. -m 1 selects the first parent as the mainline; verify the commit's parent order before running this command. For a squash-merged PR, revert the squash commit without -m.
+Pull request review checklist
+Author
+[ ]
+PR targets the correct base branch.
+[ ]
+Scope and business behaviour are described.
+[ ]
+Tests cover normal, boundary, and failure paths.
+[ ]
+No credentials, tokens, personal data, or environment-specific secrets are committed.
+[ ]
+No unrelated formatting or generated-file noise.
+[ ]
+CI checks pass.
+[ ]
+Database/configuration/API changes and deployment dependencies are documented.
+Reviewer
+[ ]
+Correctness and edge cases reviewed.
+[ ]
+Security, authorisation, and sensitive-data handling reviewed.
+[ ]
+Error handling, logging, and observability are appropriate.
+[ ]
+Performance and backward compatibility considered.
+[ ]
+Tests are meaningful and sufficient.
+[ ]
+Required approvals and status checks are satisfied.
+8. Investigate Git history
+# Who changed specific lines?
+git blame -L 10,20 -- <file>
+
+# Which commit introduced or removed a string?
+git log -S "search text" --oneline -- <file>
+
+# Search for a regular-expression change in patches
+git log -G "pattern" --oneline -- <file>
+
+# Full history of a file, following renames
+git log --follow -p -- <file>
+
+# Inspect one commit
+git show <commit-sha>
+
+# Compare two commits
+git diff <old-sha> <new-sha>
+Find a regression with bisect
+git bisect start
+git bisect bad
+git bisect good <known-good-sha>
+# Test the checked-out revision; report the result:
+git bisect good
+# or:
+git bisect bad
+git bisect reset
+Use git bisect good or git bisect bad after each test. When finished, git bisect reset returns to the original checkout.
+9. Two-developer collaboration patterns
+Pattern A: Developers use separate feature branches
+                 develop
+                /       \
+       feature/login   feature/payment
+             |               |
+           Dev A            Dev B
+             \               /
+              Pull requests
+                    |
+                  develop
+Recommended sequence:
+Both developers fetch the latest develop.
+Each creates a separate feature branch.
+Each commits and pushes only to their own branch.
+Each opens a pull request into develop.
+CI and review checks run.
+If develop moves ahead, each feature branch is updated using the team's merge/rebase policy.
+Approved pull requests are merged.
+Developers fetch the updated develop and clean up merged branches.
+This is the preferred default because it isolates work and keeps integration controlled through pull requests.
+Pattern B: Both developers work on the same feature branch
+This is valid but increases coordination requirements.
+Dev A local branch ----\
+                        +---- origin/feature/shared
+Dev B local branch ----/
+Recommended sequence:
+Before starting work
+git switch feature/shared
+git fetch origin
+git pull --rebase origin feature/shared
+Before pushing
+git status -sb
+git fetch origin
+git rebase origin/feature/shared
+# Resolve conflicts and continue if required.
+git push origin feature/shared
+If the push is rejected, do not force-push by default. Fetch, inspect the new remote commits, integrate them, and retry.
+Team rules for a shared branch
+Agree on ownership of files or work areas where practical.
+Commit small, coherent changes.
+Push frequently, but fetch before integrating and 
